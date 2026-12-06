@@ -1,59 +1,70 @@
-## Backend - CarWorld Serverless
-``` sh
-|--infra
-|---+ infrastructure as code
-  |
-  |--lambda
-  |---+ api endpoints as lambda functions
-  |
-  |--infra
-  |---+ cloudformation to build and deploy the infrastructure stored here
-    |
-    |--CWCore Stack
-    |---+ CWAPIGW, AuthController, AuthDB
-    |--CWCommerce Stack
-    |---+ CommerceController, CommerceDB
-    |}--(CWForum Stack)?
-  |
-  |--tests
-    |---+ idk it works on my machine
+## Backend - DotLove Serverless
+
+The API, data and hosting for mitzimatthew.love, defined as a single AWS CDK (Python) stack.
+
+```sh
+backend/
+|--app.py                        CDK app entry; reads context.config from cdk.json
+|--cdk.json                      account, region, stack_env, SES and ACM cert config
+|--infra/
+  |--dot_love_core_stack.py      the whole stack: tables, Lambdas, API routes, buckets, CDN
+  |--lambda/
+  |  |--gizmo/                   users, RSVP, survey, Twilio texts, SES email (+ shared layer/)
+  |  |--spectaculo/              registry items and claims
+  |  |--daphne/                  game scoreboards
+  |  |--miatun/                  thank-you letters, Handwrytten card mailing
+  |  |--ses/                     SES bounce/complaint notifications -> S3
+  |--jobs/                       one-off scripts (e.g. seed registry items from CSV)
 ```
 
-![CarWorld System Diagram](backend/CWSystemDiagram.jpg/infra?raw=true "CarWorld System Design")
+![DotLove System Diagram](dot_love_sys_design.png "DotLove System Design")
 
-### Deployment
-Starting from the `backend` directory, create and enter a virtualenv (MacOS and Linux):
+### What gets deployed
+
+- **API Gateway HTTP API** at `api.mitzimatthew.love` (stage `prod`, stage-wide throttling), with
+  explicit routes to one Lambda per service (`/gizmo/*`, `/spectaculo/*`, `/daphne/*`, `/miatun/*`)
+- **Lambdas** (Python 3.11) sharing one dependency layer (Powertools, Twilio, Stripe)
+- **DynamoDB** tables, all on-demand and retained if the stack is deleted: users, survey_results,
+  registry_items, registry_claims, scoreboard, letters, letters_disjoined_pairs
+- **S3 + CloudFront**: the React build at `mitzimatthew.love`, plus media and game assets at
+  `cdn.mitzimatthew.love`
+- **SES** configuration set, with bounces and complaints stored in S3 for 30 days
+
+DNS is managed outside AWS. After a deploy that changes a domain, set the CNAME records printed in
+the stack outputs. Secrets live in SSM Parameter Store under `/dot-love/...` and are read at synth
+time, so `cdk synth` needs AWS credentials (profile `personal`).
+
+### Auth
+
+There are no user accounts. Guest requests identify the guest with an `X-First-Last` header
+(e.g. `jane_smith`). Admin routes require the `Internal-Api-Key` header, which each Lambda's
+`@validate_internal_route` decorator checks.
+
+### Setup
+
+From the `backend` directory, create and enter a virtualenv:
 ```
 python3 -m venv .venv
-source .venv/bin/activate # or .venv\Scripts\activate.bat for Windows
+source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
 ```
-Install Python packages:
-```
-pip install -r requirements.txt
-```
-Make sure to install these packages into special sub-directories (that will get packaged into lambda layers):
-```
-pip install pyjwt==2.6.0 typing-extensions==3.7.4.1 --target ./lambda/validator/jwt-dependency-layer/python/lib/python3.11/site-packages
-pip install stripe --target ./lambda/commerce/stripe-layer/python/lib/python3.11/site-packages
-pip install aws-lambda-powertools --target ./lambda/commerce/powertools-layer/python/lib/python3.11/site-packages
-```
-Soemthing to keep an eye out for is that if the Python version you are using to create the venv and make these `pip` calls is not the same as the version in the Lambda's runtime (currently Python 3.11), you might get some mysterious errors from the validator function along the lines of [this Stack Overflow post](https://stackoverflow.com/questions/57189352/aws-lambda-unable-to-import-module-python-handler-no-module-named-cffi-bac).
 
-The `auth` lambda function is written in JavaScript (the rest are written in Python). It needs a little extra love:
+Build the shared Lambda layer (gitignored), using a Python 3.11 interpreter so compiled wheels match
+the Lambda runtime:
 ```
-cd lambda/auth
-npm i
-mkdir zip # or rm zip/function.zip
-zip -r zip/function.zip index.js package-lock.json package.json node_modules/
-cd ../..
+pip install -r infra/lambda/gizmo/requirements.txt \
+  --target infra/lambda/gizmo/layer/python/lib/python3.11/site-packages
 ```
-Then synthesize the CloudFormation template:
-```
-cdk synth
-```
-Now you can deploy with `cdk deploy` (you'll need some AWS credentials though), AND you will need to login to the AWS console and manually upload the `function.zip` file from `lambda/auth/zip` to the Auth lambda.
 
-At the moment, when running the frontend development server, you'll need to log into the AWS console, pull up your newly created API Gateway, and find and replace it's ID string into the URLs in the `CW_API_ENDPOINTS` variable in `frontend/src/AppConstants.tsx` for the frontend to be pointed at the new deployment.
+### Deployment
+
+```
+cdk diff --profile personal     # check that no table or bucket is being replaced
+cdk deploy --profile personal
+```
+
+The frontend isn't part of the stack deploy. Build it at the repo root with `npm run build`, upload
+`build/` to the React bucket, then invalidate the React CloudFront distribution.
 
 ### Testing
 
