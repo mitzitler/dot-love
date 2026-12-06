@@ -779,6 +779,7 @@ class TestAPIEndpoints(unittest.TestCase):
     def test_send_text_endpoint(self):
         """Test send_text endpoint."""
         mock_event = Mock()
+        mock_event.headers.get.return_value = "test_internal_key"
         mock_event.json_body = {
             "is_blast": False,
             "template_type": "RAW_TEXT",
@@ -798,6 +799,7 @@ class TestAPIEndpoints(unittest.TestCase):
     def test_send_text_blast(self):
         """Test send_text endpoint with blast."""
         mock_event = Mock()
+        mock_event.headers.get.return_value = "test_internal_key"
         mock_event.json_body = {
             "is_blast": True,
             "template_type": "RAW_TEXT",
@@ -816,6 +818,26 @@ class TestAPIEndpoints(unittest.TestCase):
         response = index.send_text()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(mock_twilio.messages.create.call_count, 2)
+
+    def test_send_text_requires_internal_api_key(self):
+        """send_text rejects callers without the internal API key and sends nothing."""
+        for header_value in (None, "wrong_key"):
+            mock_event = Mock()
+            mock_event.headers.get.return_value = header_value
+            mock_event.json_body = {
+                "is_blast": True,
+                "template_type": "RAW_TEXT",
+                "template_details": {"raw": "Test message"}
+            }
+            index.app.current_event = mock_event
+
+            mock_twilio = Mock()
+            index.TWILIO_CLIENT = mock_twilio
+
+            response = index.send_text()
+            self.assertEqual(response.status_code, 401)
+            mock_twilio.messages.create.assert_not_called()
+            self.mock_dynamo_client.get_all_of_col.assert_not_called()
 
     def test_submit_survey(self):
         """Test submit_survey endpoint."""

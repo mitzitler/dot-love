@@ -1600,6 +1600,7 @@ def send_email():
 
 
 @app.post("/gizmo/text")
+@validate_internal_route
 def send_text():
     payload = app.current_event.json_body
 
