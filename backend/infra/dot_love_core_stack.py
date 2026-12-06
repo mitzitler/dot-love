@@ -14,14 +14,7 @@ from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_ses as ses
 from aws_cdk import aws_sns as sns
 from aws_cdk import aws_sns_subscriptions as subscriptions
-from aws_cdk.aws_apigatewayv2_authorizers_alpha import (
-    HttpLambdaAuthorizer,
-    HttpLambdaResponseType,
-)
-from aws_cdk.aws_apigatewayv2_integrations_alpha import (
-    HttpLambdaIntegration,
-    HttpUrlIntegration,
-)
+from aws_cdk.aws_apigatewayv2_integrations_alpha import HttpLambdaIntegration
 from constructs import Construct
 
 
@@ -285,7 +278,7 @@ class DotLoveCoreStack(Stack):
                 name="first_last",
                 type=dynamodb.AttributeType.STRING,
             ),
-            removal_policy=RemovalPolicy.DESTROY,
+            removal_policy=RemovalPolicy.RETAIN,
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
         )
@@ -310,7 +303,7 @@ class DotLoveCoreStack(Stack):
                 name="id",
                 type=dynamodb.AttributeType.STRING,
             ),
-            removal_policy=RemovalPolicy.DESTROY,
+            removal_policy=RemovalPolicy.RETAIN,
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
         )
@@ -326,7 +319,7 @@ class DotLoveCoreStack(Stack):
                 name="id",
                 type=dynamodb.AttributeType.STRING,
             ),
-            removal_policy=RemovalPolicy.DESTROY,
+            removal_policy=RemovalPolicy.RETAIN,
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
         )
@@ -362,7 +355,7 @@ class DotLoveCoreStack(Stack):
                 name="first_last",
                 type=dynamodb.AttributeType.STRING,
             ),
-            removal_policy=RemovalPolicy.DESTROY,
+            removal_policy=RemovalPolicy.RETAIN,
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
         )
@@ -384,7 +377,7 @@ class DotLoveCoreStack(Stack):
                 name="date_score_user",
                 type=dynamodb.AttributeType.STRING,
             ),
-            removal_policy=RemovalPolicy.DESTROY,
+            removal_policy=RemovalPolicy.RETAIN,
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
         )
@@ -402,7 +395,7 @@ class DotLoveCoreStack(Stack):
                 name="id",
                 type=dynamodb.AttributeType.STRING,
             ),
-            removal_policy=RemovalPolicy.DESTROY,
+            removal_policy=RemovalPolicy.RETAIN,
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
         )
@@ -423,7 +416,7 @@ class DotLoveCoreStack(Stack):
                 name="pair_key",
                 type=dynamodb.AttributeType.STRING,
             ),
-            removal_policy=RemovalPolicy.DESTROY,
+            removal_policy=RemovalPolicy.RETAIN,
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             encryption=dynamodb.TableEncryption.AWS_MANAGED,
         )
@@ -728,6 +721,10 @@ class DotLoveCoreStack(Stack):
             scope=self,
             id=f"{self.stack_env}-dot-love-api",
             description="DotLove API Gateway",
+            # Only the throttled "prod" stage below, served at api.mitzimatthew.love.
+            # The auto-created $default stage would expose the same routes,
+            # unthrottled, at the raw execute-api URL.
+            create_default_stage=False,
             cors_preflight=apigw.CorsPreflightOptions(
                 allow_headers=["*"],
                 allow_methods=[
@@ -749,6 +746,10 @@ class DotLoveCoreStack(Stack):
             http_api=dot_love_api,
             stage_name="prod",
             auto_deploy=True,
+            # Stage-wide cap so a script hammering the API can't run up Lambda,
+            # Twilio or Handwrytten costs. Real traffic (a few hundred guests,
+            # a few calls per page load) stays far below this.
+            throttle=apigw.ThrottleSettings(rate_limit=50, burst_limit=100),
             domain_mapping=apigw.DomainMappingOptions(domain_name=domain_name),
         )
 
@@ -901,6 +902,14 @@ class DotLoveCoreStack(Stack):
         # Get all registry items
         dot_love_api_gw.add_routes(
             path="/spectaculo/item",
+            methods=[apigw.HttpMethod.GET],
+            integration=spectaculo_service_integration,
+        )
+        #
+        # GET /item/{item_id}
+        # Get a single registry item
+        dot_love_api_gw.add_routes(
+            path="/spectaculo/item/{item_id}",
             methods=[apigw.HttpMethod.GET],
             integration=spectaculo_service_integration,
         )
