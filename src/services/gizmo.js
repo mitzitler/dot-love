@@ -31,7 +31,7 @@ export const gizmoApi = createApi({
     // Update a user's info
     // headers: headers,
     updateUser: builder.mutation({
-      query: (headers, updateData) => ({
+      query: ({ headers, updateData }) => ({
         url: '/user',
         method: 'PATCH',
         body: updateData,
@@ -59,7 +59,7 @@ export const gizmoApi = createApi({
 
     // Email a user
     emailUser: builder.mutation({
-      query: (headers, emailData) => ({
+      query: ({ headers, emailData }) => ({
         url: '/email',
         method: 'POST',
         body: emailData,
@@ -69,7 +69,7 @@ export const gizmoApi = createApi({
 
     // Text a user
     textUser: builder.mutation({
-      query: (headers, textData) => ({
+      query: ({ headers, textData }) => ({
         url: '/text',
         method: 'POST',
         body: textData,
